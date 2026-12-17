@@ -118,7 +118,7 @@ When working with AI agents that execute code, security is paramount. There are 
 
 ![Sandbox approaches comparison](https://huggingface.co/datasets/huggingface/documentation-images/resolve/main/smolagents/sandboxed_execution.png)
 
-1. **Running individual code snippets in a sandbox**: This approach (left side of diagram) only executes the agent-generated Python code snippets in a sandbox while keeping the rest of the agentic system in your local environment. It's simpler to set up using `executor_type="blaxel"`, `executor_type="e2b"`, `executor_type="modal"`, or
+1. **Running individual code snippets in a sandbox**: This approach (left side of diagram) only executes the agent-generated Python code snippets in a sandbox while keeping the rest of the agentic system in your local environment. It's simpler to set up using `executor_type="blaxel"`, `executor_type="blinkvm"`, `executor_type="e2b"`, `executor_type="modal"`, or
 `executor_type="docker"`, but it doesn't support multi-agents and still requires passing state data between your environment and the sandbox.
 
 2. **Running the entire agentic system in a sandbox**: This approach (right side of diagram) runs the entire agentic system, including the agent, model, and tools, within a sandbox environment. This provides better isolation but requires more manual setup and may require passing sensitive credentials (like API keys) to the sandbox environment.
@@ -157,6 +157,34 @@ Blaxel provides fast-launching virtual machines that start from hibernation in u
 
 > [!TIP]
 > For even stronger security isolation, you can host your entire agent remotely on Blaxel. This provides complete sandboxing of the agent, model, and tools. See the [Blaxel agent hosting documentation](https://docs.blaxel.ai/Agents/Develop-an-agent-py) for details.
+
+### BlinkVM setup
+
+#### Installation
+
+1. Create a BlinkVM account at [blinkvm.dev](https://blinkvm.dev) and set the `BLINK_SANDBOX_API_KEY` environment variable to your API key
+2. Install the required packages:
+```bash
+pip install 'smolagents[blinkvm]'
+```
+
+#### Running your agent with BlinkVM: quick start
+
+Add `executor_type="blinkvm"` to the agent initialization:
+
+```py
+from smolagents import InferenceClientModel, CodeAgent
+
+with CodeAgent(model=InferenceClientModel(), tools=[], executor_type="blinkvm") as agent:
+    agent.run("Can you give me the 100th Fibonacci number?")
+```
+
+> [!TIP]
+> Using the agent as a context manager (with the `with` statement) ensures that the BlinkVM sandbox is cleaned up immediately after the agent completes its task.
+> Alternatively, you can manually call the agent's `cleanup()` method.
+
+The executor creates a sandbox from BlinkVM's `code-interpreter-v1` template, and each code action runs in that sandbox's persistent Python kernel; only the output is returned.
+The models are called from the local environment. Options in `executor_kwargs` are passed to `blinkvm.Sandbox.create`, for example `executor_kwargs={"timeout": 600}` to keep the sandbox for 10 minutes.
 
 ### E2B setup
 

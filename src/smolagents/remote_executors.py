@@ -39,7 +39,7 @@ from .tools import Tool, get_tools_definition_code
 from .utils import AgentError
 
 
-__all__ = ["BlaxelExecutor", "E2BExecutor", "ModalExecutor", "DockerExecutor"]
+__all__ = ["BlaxelExecutor", "BlinkVMExecutor", "E2BExecutor", "ModalExecutor", "DockerExecutor"]
 
 
 try:
@@ -437,6 +437,65 @@ class E2BExecutor(RemotePythonExecutor):
 
     def cleanup(self):
         """Clean up the E2B sandbox and resources."""
+        try:
+            if hasattr(self, "sandbox"):
+                self.logger.log("Shutting down sandbox...", level=LogLevel.INFO)
+                self.sandbox.kill()
+                self.logger.log("Sandbox cleanup completed", level=LogLevel.INFO)
+                del self.sandbox
+        except Exception as e:
+            self.logger.log_error(f"Error during cleanup: {e}")
+
+
+class BlinkVMExecutor(E2BExecutor):
+    """
+    Remote Python code executor in a BlinkVM sandbox.
+
+    BlinkVM runs each sandbox in its own Linux microVM. This executor creates a sandbox from BlinkVM's
+    `code-interpreter-v1` template and runs each code action in its persistent Python kernel with
+    `sandbox.run_code(...)`. The API key is read from the `BLINK_SANDBOX_API_KEY` environment variable
+    unless `api_key` is passed.
+
+    Args:
+        additional_imports (`list[str]`): Additional Python packages to install.
+        logger (`Logger`): Logger to use for output and errors.
+        allow_pickle (`bool`, default `False`): Whether to allow pickle serialization for objects that cannot be safely serialized to JSON.
+            - `False` (default, recommended): Only safe JSON serialization is used. Raises error if object cannot be safely serialized.
+            - `True` (legacy mode): Tries safe JSON serialization first, falls back to pickle with warning if needed.
+
+            **Security Warning:** Pickle deserialization can execute arbitrary code. Only set `allow_pickle=True`
+            if you fully trust the execution environment and need backward compatibility with custom types.
+        template (`str`, default `"code-interpreter-v1"`): BlinkVM template to create the sandbox from. It must run
+            BlinkVM's code interpreter.
+        **kwargs: Additional keyword arguments to pass to `blinkvm.Sandbox.create`, such as `api_key`, `timeout`
+            (sandbox lifetime in seconds) or `allow_internet_access`.
+    """
+
+    def __init__(
+        self,
+        additional_imports: list[str],
+        logger,
+        allow_pickle: bool = False,
+        template: str = "code-interpreter-v1",
+        **kwargs,
+    ):
+        RemotePythonExecutor.__init__(self, additional_imports, logger, allow_pickle)
+        try:
+            from blinkvm import Sandbox
+        except ModuleNotFoundError:
+            raise ModuleNotFoundError(
+                """Please install 'blinkvm' extra to use BlinkVMExecutor: `pip install 'smolagents[blinkvm]'`"""
+            )
+        self.sandbox = Sandbox.create(template, **kwargs)
+        try:
+            self.installed_packages = self.install_packages(additional_imports)
+        except Exception:
+            self.cleanup()
+            raise
+        self.logger.log("BlinkVM is running", level=LogLevel.INFO)
+
+    def cleanup(self):
+        """Clean up the BlinkVM sandbox and resources."""
         try:
             if hasattr(self, "sandbox"):
                 self.logger.log("Shutting down sandbox...", level=LogLevel.INFO)

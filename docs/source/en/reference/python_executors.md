@@ -24,6 +24,10 @@ available executor implementations.
 
 [[autodoc]] smolagents.remote_executors.BlaxelExecutor
 
+### BlinkVMExecutor
+
+[[autodoc]] smolagents.remote_executors.BlinkVMExecutor
+
 ### E2BExecutor
 
 [[autodoc]] smolagents.remote_executors.E2BExecutor

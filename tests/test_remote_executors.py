@@ -13,6 +13,7 @@ from smolagents.local_python_executor import CodeOutput
 from smolagents.monitoring import AgentLogger, LogLevel
 from smolagents.remote_executors import (
     BlaxelExecutor,
+    BlinkVMExecutor,
     DockerExecutor,
     E2BExecutor,
     ModalExecutor,
@@ -226,6 +227,94 @@ class TestE2BExecutorIntegration:
         code_output = self.executor(code_action)
         assert code_output.is_final_answer is True
         assert code_output.output == "answer1_CUSTOM_answer2"
+
+
+class TestBlinkVMExecutorUnit:
+    def test_blinkvm_executor_instantiation(self):
+        logger = MagicMock()
+        with patch("blinkvm.Sandbox") as mock_sandbox:
+            executor = BlinkVMExecutor(additional_imports=[], logger=logger, api_key="dummy-api-key", timeout=60)
+        assert isinstance(executor, BlinkVMExecutor)
+        assert executor.logger == logger
+        assert executor.sandbox == mock_sandbox.create.return_value
+        mock_sandbox.create.assert_called_once_with("code-interpreter-v1", api_key="dummy-api-key", timeout=60)
+        mock_sandbox.create.return_value.run_code.assert_not_called()
+
+    def test_blinkvm_executor_custom_template_and_imports(self):
+        logger = MagicMock()
+        with patch("blinkvm.Sandbox") as mock_sandbox:
+            sandbox = mock_sandbox.create.return_value
+            sandbox.run_code.return_value.error = None
+            sandbox.run_code.return_value.results = []
+            executor = BlinkVMExecutor(additional_imports=["numpy"], logger=logger, template="my-code-template")
+        mock_sandbox.create.assert_called_once_with("my-code-template")
+        sandbox.run_code.assert_called_once_with("!pip install numpy")
+        assert executor.installed_packages == ["numpy"]
+
+    def test_blinkvm_executor_without_blinkvm_sdk(self):
+        with patch.dict("sys.modules", {"blinkvm": None}):
+            with pytest.raises(ModuleNotFoundError, match="Please install 'blinkvm' extra"):
+                BlinkVMExecutor(additional_imports=[], logger=MagicMock())
+
+    def test_blinkvm_executor_kills_sandbox_when_install_fails(self):
+        with patch("blinkvm.Sandbox") as mock_sandbox:
+            sandbox = mock_sandbox.create.return_value
+            sandbox.run_code.side_effect = RuntimeError("install failed")
+            with pytest.raises(RuntimeError, match="install failed"):
+                BlinkVMExecutor(additional_imports=["numpy"], logger=MagicMock())
+        sandbox.kill.assert_called_once()
+
+    def test_run_code_raise_errors(self):
+        from blinkvm import Execution, ExecutionError, Result
+
+        with patch("blinkvm.Sandbox") as mock_sandbox:
+            executor = BlinkVMExecutor(additional_imports=[], logger=MagicMock())
+        sandbox = mock_sandbox.create.return_value
+
+        execution = Execution(results=[Result({"is_main_result": True, "text": "42"})])
+        execution.logs.stdout.append("hello\n")
+        sandbox.run_code.return_value = execution
+        code_output = executor.run_code_raise_errors("print('hello')\n41 + 1")
+        assert code_output == CodeOutput(output="42", logs="hello\n", is_final_answer=False)
+
+        sandbox.run_code.return_value = Execution(
+            error=ExecutionError(name="FinalAnswerException", value='safe:"done"', traceback="")
+        )
+        code_output = executor.run_code_raise_errors("final_answer('done')")
+        assert code_output.is_final_answer is True
+        assert code_output.output == "done"
+
+        sandbox.run_code.return_value = Execution(
+            error=ExecutionError(name="ZeroDivisionError", value="division by zero", traceback="Traceback ...")
+        )
+        with pytest.raises(AgentError, match="ZeroDivisionError"):
+            executor.run_code_raise_errors("1 / 0")
+
+    def test_cleanup(self):
+        logger = MagicMock()
+        with patch("blinkvm.Sandbox") as mock_sandbox:
+            executor = BlinkVMExecutor(additional_imports=[], logger=logger)
+            executor.cleanup()
+        mock_sandbox.create.return_value.kill.assert_called_once()
+        assert not hasattr(executor, "sandbox")
+        assert logger.log.call_count >= 2
+
+
+@pytest.fixture
+def blinkvm_executor():
+    executor = BlinkVMExecutor(
+        additional_imports=["pillow", "numpy"],
+        logger=AgentLogger(LogLevel.INFO, Console(force_terminal=False, file=io.StringIO())),
+    )
+    yield executor
+    executor.cleanup()
+
+
+@require_run_all
+class TestBlinkVMExecutorIntegration(TestE2BExecutorIntegration):
+    @pytest.fixture(autouse=True)
+    def set_executor(self, blinkvm_executor):
+        self.executor = blinkvm_executor
 
 
 class TestDockerExecutorUnit:

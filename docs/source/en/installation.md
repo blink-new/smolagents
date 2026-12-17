@@ -184,6 +184,10 @@ Extras for executing code remotely:
   ```bash
   pip install "smolagents[blaxel]"
   ```
+- **blinkvm**: Add support for BlinkVM sandboxes.
+  ```bash
+  pip install "smolagents[blinkvm]"
+  ```
 - **e2b**: Enable E2B support for remote execution.
   ```bash
   pip install "smolagents[e2b]"
@@ -197,6 +201,10 @@ Extras for executing code remotely:
 - **blaxel**: Add support for Blaxel sandboxes - fast-launching VMs with hibernation (recommended).
   ```bash
   uv pip install "smolagents[blaxel]"
+  ```
+- **blinkvm**: Add support for BlinkVM sandboxes.
+  ```bash
+  uv pip install "smolagents[blinkvm]"
   ```
 - **e2b**: Enable E2B support for remote execution.
   ```bash
